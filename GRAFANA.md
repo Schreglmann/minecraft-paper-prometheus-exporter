@@ -16,6 +16,8 @@ Diese Datei ist eine Zuordnung für einen späteren Test auf einer freigegebenen
 | Blocks, Items, Mobs (Typen) | `paper_player_actions_by_type_total` | Max. 32 konfigurierte Registry-IDs, Labels `action`, `type`. Ohne Auftrag bleibt die Allowlist leer. |
 | Advancements, XP, Score, Food und Health | `paper_player_advancements_complete`, `paper_player_saved_xp_total`, `paper_player_saved_xp_level`, `paper_player_saved_score`, `paper_player_saved_food_level`, `paper_player_saved_health_points` | Diese Werte sind gespeicherte Stände. Das zusätzliche `paper_player_advancements_without_recipes` ist nicht äquivalent zum alten Panel. |
 | Neue Chunks je Dimension | `60 * rate(paper_world_chunks_generated_total[5m])` | Chunk-Load-Events ab Pluginstart; World-Bestand und DH-LOD-Aufträge sind separate Werte. |
+| BlueMap | `paper_bluemap_renderer_running`, `paper_bluemap_render_queue`, `paper_bluemap_render_threads`, `paper_bluemap_maps_loaded` | Bei `paper_metrics_integration_available{integration="bluemap"} == 0` keine Queue anzeigen. |
+| DHSupport Pre-gen | `paper_dhsupport_pregen_progress_ratio`, `paper_dhsupport_pregen_reported_lods_per_second` | Nur bei `paper_dhsupport_pregen_progress_valid == 1`. Roh gemeldete und geplante LODs separat zeigen; nicht als Minecraft-Chunkrate ausgeben. |
 
 Namen bei Bedarf aus `paper_player_info` über `player_uuid` ergänzen, etwa:
 

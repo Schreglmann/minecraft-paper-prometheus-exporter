@@ -26,6 +26,7 @@ public final class PaperMetricsPlugin extends JavaPlugin {
     private PlayerMetrics players;
     private final PaperRuntime runtime = new PaperRuntime();
     private volatile PaperRuntime.Snapshot paperSnapshot;
+    private volatile byte[] integrationsSnapshot = new byte[0];
     private volatile byte[] snapshot = UP;
     // These fields are confined to the sampling worker.
     private byte[] jvmSnapshot = new byte[0];
@@ -64,10 +65,12 @@ public final class PaperMetricsPlugin extends JavaPlugin {
             var captured = paperSnapshot;
             if (captured != null) captured.write(out);
             byte[] paper = out.encode();
-            var body = new ByteArrayOutputStream(paper.length + jvmSnapshot.length + playerSnapshot.length);
+            byte[] integrations = integrationsSnapshot;
+            var body = new ByteArrayOutputStream(paper.length + jvmSnapshot.length + playerSnapshot.length + integrations.length);
             body.writeBytes(paper);
             body.writeBytes(jvmSnapshot);
             body.writeBytes(playerSnapshot);
+            body.writeBytes(integrations);
             snapshot = body.toByteArray();
         } catch (RuntimeException e) {
             getLogger().log(Level.WARNING, "Metrics snapshot not published", e);
@@ -99,6 +102,10 @@ public final class PaperMetricsPlugin extends JavaPlugin {
             getServer().getPluginManager().registerEvents(runtime, this);
             capturePaper();
             getServer().getScheduler().runTaskTimer(this, this::capturePaper, 100, 100);
+            var integrations = new OptionalIntegrations(getLogger());
+            integrationsSnapshot = integrations.capture(getServer());
+            getServer().getScheduler().runTaskTimer(this,
+                    () -> integrationsSnapshot = integrations.capture(getServer()), 100, 100);
             if (Boolean.parseBoolean(System.getProperty("paper.metrics.players.enabled", "true"))) {
                 var serverApi = getServer();
                 var overworld = serverApi.getWorld(org.bukkit.NamespacedKey.minecraft("overworld"));

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -67,7 +68,12 @@ def main():
     parser.add_argument('--accept-eula', action='store_true', required=True)
     parser.add_argument('--java', default=str(Path(os.environ['JAVA_HOME']) / 'bin/java') if 'JAVA_HOME' in os.environ else 'java')
     parser.add_argument('--mojang-jar', type=Path, help='Optional cached mojang_26.4.1.jar; Paper verifies it')
+    parser.add_argument('--bluemap-jar', type=Path, help='Optional BlueMap 5.31 Paper JAR (downloads Minecraft client resources)')
+    parser.add_argument('--dhsupport-jar', type=Path, help='Optional pinned DHSupport 0.16.0-SNAPSHOT JAR')
     args = parser.parse_args()
+    java = shutil.which(args.java)
+    require(java is not None, f'Java executable not found: {args.java}')
+    java = str(Path(java).resolve())
     with args.paper_jar.open('rb') as paper:
         require(hashlib.file_digest(paper, 'sha256').hexdigest() == PAPER_SHA, 'Expected official Paper 26.4.1-81 JAR')
     jar = ROOT / 'build/libs/paper-metrics-0.1.0.jar'
@@ -87,8 +93,10 @@ def main():
         metrics = free_port()
     (work / 'eula.txt').write_text('eula=true\n')
     from check_players import setup_players, check_players, check_online
+    from check_integrations import setup_integrations, check_integrations
     from lab_client import ID, NAME
     setup_players(work)
+    setup_integrations(work, args.bluemap_jar, args.dhsupport_jar)
     (work / 'whitelist.json').write_text(json.dumps([{'uuid': str(ID), 'name': NAME}]))
     (work / 'server.properties').write_text(
         f'server-ip=127.0.0.1\nserver-port={minecraft}\nlevel-name=smoke-world\nlevel-seed=42\n'
@@ -101,10 +109,11 @@ def main():
     )
     log_path = work / 'console.log'
     # GNU timeout is an independent supervisor, even if Python is killed.
-    launch = ['timeout', '--kill-after=10s', '150s', args.java, '-Xms512m', '-Xmx1g',
+    launch = ['timeout', '--kill-after=10s', '150s', java, '-Xms512m', '-Xmx1g',
               '-XX:ActiveProcessorCount=4', '-Dpaper.disablePluginRemapping=true',
               '-Dpaper.disable-spark=true', f'-Dpaper.metrics.port={metrics}',
-              '-Dpaper.metrics.players.details=minecraft:stone', '-jar',
+              '-Dpaper.metrics.players.details=minecraft:stone',
+              f'-Dpaper.metrics.dhsupport.enabled={str(args.dhsupport_jar is not None).lower()}', '-jar',
               str(args.paper_jar.resolve()), '--nogui', '--nojline']
     with log_path.open('w') as log, subprocess.Popen(
         launch, cwd=work, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.PIPE,
@@ -122,8 +131,10 @@ def main():
             checks(metrics, command)
             from check_core import check_core
             check_core(metrics, command)
+            check_integrations(metrics, command, args.bluemap_jar, args.dhsupport_jar)
             check_players(metrics, work)
             check_online(metrics, minecraft)
+            (work / 'metrics.prom').write_text(response(metrics, '/metrics')[2], encoding='utf-8')
         finally:
             if process.poll() is None:
                 try:
@@ -140,5 +151,14 @@ def main():
     print('PASS: Paper 26.4.1-81 shutdown and both ports closed', flush=True)
 
 
+def interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == '__main__':
-    main()
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    try:
+        main()
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
