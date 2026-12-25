@@ -2,6 +2,10 @@
 
 Eigenständiges Plugin für Paper `26.4.1-81` (Java 25). Exportiert Prometheus-Text unter `http://127.0.0.1:9404/metrics`; per JVM-Option `-Dpaper.metrics.port=9404` ist der Port änderbar. Nur auf IPv4-Loopback gebunden. Für einen entfernten Prometheus ist vor einem späteren Rollout ein privater bzw. authentifizierter Zugriff einzurichten; den HTTP-Port nicht öffentlich weiterleiten.
 
+## Messung
+
+Paper-Snapshots werden alle 100 Ticks auf dem Server-Thread erfasst. JVM- und Prozesswerte werden ungefähr alle 15 Sekunden im Hintergrund erfasst; auch das Sortieren der Tick-Zeiten läuft dort. HTTP liefert ausschließlich das zuletzt fertig codierte Byte-Array. Snapshot-Zeitstempel erlauben die Erkennung veralteter Daten. Die Tick-Quantile sind Momentwerte aus Papers zuletzt gemessenen Ticks, kein kumulatives Histogramm. Chunks werden nur beobachtet: `paper_world_chunks_generated_total` zählt Loads, die Paper als neu meldet. Kein Chunk wird vom Plugin geladen; kein alter Bestand wird nachgezählt. World-Labels sind Resource Keys, z. B. `minecraft:overworld`.
+
 ## Bauen und lokal prüfen
 
 ```sh

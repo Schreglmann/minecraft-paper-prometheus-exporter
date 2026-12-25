@@ -89,6 +89,8 @@ def main():
         f'server-ip=127.0.0.1\nserver-port={minecraft}\nlevel-name=smoke-world\nlevel-seed=42\n'
         'view-distance=3\nsimulation-distance=3\nonline-mode=false\nenable-query=false\n'
         'enable-rcon=false\nallow-nether=false\nlevel-type=minecraft:flat\npause-when-empty-seconds=-1\n'
+        'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},'
+        '{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}\n'
     )
     log_path = work / 'console.log'
     # GNU timeout is an independent supervisor, even if Python is killed.
@@ -110,6 +112,8 @@ def main():
             require('26.4.1-81-' in log_contents, 'Wrong Paper build in start log')
             require('[PaperMetrics] Enabling PaperMetrics' in log_contents, 'Plugin was not enabled')
             checks(metrics, command)
+            from check_core import check_core
+            check_core(metrics, command)
         finally:
             if process.poll() is None:
                 try:
