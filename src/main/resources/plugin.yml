@@ -1,0 +1,7 @@
+name: PaperMetrics
+version: '0.1.0'
+main: lab.metrics.PaperMetricsPlugin
+api-version: '26.4.1'
+load: POSTWORLD
+softdepend: [BlueMap, DHSupport]
+description: Loopback-only Prometheus exporter for Paper
