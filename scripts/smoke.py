@@ -2,6 +2,7 @@
 """Run only on an isolated local lab instance. Never points at an existing world."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -85,9 +86,15 @@ def main():
     while minecraft == metrics:
         metrics = free_port()
     (work / 'eula.txt').write_text('eula=true\n')
+    from check_players import setup_players, check_players, check_online
+    from lab_client import ID, NAME
+    setup_players(work)
+    (work / 'whitelist.json').write_text(json.dumps([{'uuid': str(ID), 'name': NAME}]))
     (work / 'server.properties').write_text(
         f'server-ip=127.0.0.1\nserver-port={minecraft}\nlevel-name=smoke-world\nlevel-seed=42\n'
         'view-distance=3\nsimulation-distance=3\nonline-mode=false\nenable-query=false\n'
+        'network-compression-threshold=-1\n'
+        'white-list=true\nenforce-whitelist=true\n'
         'enable-rcon=false\nallow-nether=false\nlevel-type=minecraft:flat\npause-when-empty-seconds=-1\n'
         'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},'
         '{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}\n'
@@ -96,7 +103,8 @@ def main():
     # GNU timeout is an independent supervisor, even if Python is killed.
     launch = ['timeout', '--kill-after=10s', '150s', args.java, '-Xms512m', '-Xmx1g',
               '-XX:ActiveProcessorCount=4', '-Dpaper.disablePluginRemapping=true',
-              '-Dpaper.disable-spark=true', f'-Dpaper.metrics.port={metrics}', '-jar',
+              '-Dpaper.disable-spark=true', f'-Dpaper.metrics.port={metrics}',
+              '-Dpaper.metrics.players.details=minecraft:stone', '-jar',
               str(args.paper_jar.resolve()), '--nogui', '--nojline']
     with log_path.open('w') as log, subprocess.Popen(
         launch, cwd=work, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.PIPE,
@@ -114,6 +122,8 @@ def main():
             checks(metrics, command)
             from check_core import check_core
             check_core(metrics, command)
+            check_players(metrics, work)
+            check_online(metrics, minecraft)
         finally:
             if process.poll() is None:
                 try:

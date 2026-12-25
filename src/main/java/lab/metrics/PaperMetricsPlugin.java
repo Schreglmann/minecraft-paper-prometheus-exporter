@@ -1,6 +1,7 @@
 package lab.metrics;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -21,12 +22,16 @@ public final class PaperMetricsPlugin extends JavaPlugin {
 
     private HttpServer server;
     private ScheduledExecutorService sampler;
+    private ScheduledExecutorService fileSampler;
+    private PlayerMetrics players;
     private final PaperRuntime runtime = new PaperRuntime();
     private volatile PaperRuntime.Snapshot paperSnapshot;
     private volatile byte[] snapshot = UP;
     // These fields are confined to the sampling worker.
     private byte[] jvmSnapshot = new byte[0];
     private int jvmDelay;
+    private int playerDelay;
+    private byte[] playerSnapshot = new byte[0];
     private long jvmFailures;
     private volatile long paperFailures;
 
@@ -48,6 +53,10 @@ public final class PaperMetricsPlugin extends JavaPlugin {
             }
         }
         try {
+            if (players != null && playerDelay-- <= 0) {
+                playerDelay = 4;
+                playerSnapshot = players.encode();
+            }
             var out = new PromText();
             out.gauge("paper_metrics_exporter_up", 1);
             out.counter("paper_metrics_collection_failures_total", paperFailures, "module", "paper");
@@ -55,9 +64,11 @@ public final class PaperMetricsPlugin extends JavaPlugin {
             var captured = paperSnapshot;
             if (captured != null) captured.write(out);
             byte[] paper = out.encode();
-            byte[] body = java.util.Arrays.copyOf(paper, paper.length + jvmSnapshot.length);
-            System.arraycopy(jvmSnapshot, 0, body, paper.length, jvmSnapshot.length);
-            snapshot = body;
+            var body = new ByteArrayOutputStream(paper.length + jvmSnapshot.length + playerSnapshot.length);
+            body.writeBytes(paper);
+            body.writeBytes(jvmSnapshot);
+            body.writeBytes(playerSnapshot);
+            snapshot = body.toByteArray();
         } catch (RuntimeException e) {
             getLogger().log(Level.WARNING, "Metrics snapshot not published", e);
         }
@@ -88,11 +99,23 @@ public final class PaperMetricsPlugin extends JavaPlugin {
             getServer().getPluginManager().registerEvents(runtime, this);
             capturePaper();
             getServer().getScheduler().runTaskTimer(this, this::capturePaper, 100, 100);
-            sampler = Executors.newSingleThreadScheduledExecutor(task -> {
-                var thread = new Thread(task, "PaperMetrics sampler");
-                thread.setDaemon(true);
-                return thread;
-            });
+            if (Boolean.parseBoolean(System.getProperty("paper.metrics.players.enabled", "true"))) {
+                var serverApi = getServer();
+                var overworld = serverApi.getWorld(org.bukkit.NamespacedKey.minecraft("overworld"));
+                if (overworld == null) overworld = serverApi.getWorlds().getFirst();
+                players = new PlayerMetrics(serverApi, PlayerFiles.storageRoot(overworld.getWorldPath()));
+                serverApi.getPluginManager().registerEvents(players, this);
+                serverApi.getScheduler().runTaskTimer(this, players::captureOnlineBatch, 1, 20);
+                fileSampler = worker("PaperMetrics player files");
+                fileSampler.scheduleWithFixedDelay(() -> {
+                    try {
+                        players.scanFiles();
+                    } catch (RuntimeException e) {
+                        getLogger().log(Level.WARNING, "Player files capture failed", e);
+                    }
+                }, 0, 10, TimeUnit.SECONDS);
+            }
+            sampler = worker("PaperMetrics sampler");
             sampler.scheduleWithFixedDelay(this::publish, 0, 1, TimeUnit.SECONDS);
         } catch (IOException | RuntimeException e) {
             onDisable();
@@ -101,8 +124,20 @@ public final class PaperMetricsPlugin extends JavaPlugin {
         getLogger().info("Prometheus endpoint: http://127.0.0.1:" + port + PATH);
     }
 
+    private static ScheduledExecutorService worker(String name) {
+        return Executors.newSingleThreadScheduledExecutor(task -> {
+            var thread = new Thread(task, name);
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
     @Override
     public void onDisable() {
+        if (fileSampler != null) {
+            fileSampler.shutdownNow();
+            fileSampler = null;
+        }
         if (sampler != null) {
             sampler.shutdownNow();
             sampler = null;
